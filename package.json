@@ -1,0 +1,47 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "quick-translate",
+  "title": "Quick Translate",
+  "description": "Translate selected text and ask follow-up questions with your ChatGPT Plus or Pro Codex allowance.",
+  "icon": "assets/quick-translate.png",
+  "author": "wabi1318",
+  "license": "MIT",
+  "packageManager": "pnpm@9.13.0",
+  "platforms": ["macOS"],
+  "commands": [
+    {
+      "name": "translate-selected-text",
+      "title": "Translate Selected Text",
+      "description": "Translate the selected text. Copy it with Cmd+C first to keep headings, lists, and tables.",
+      "mode": "no-view"
+    },
+    {
+      "name": "show-translation",
+      "title": "Quick Translate Conversation",
+      "description": "Shows a translation and its follow-up conversation.",
+      "mode": "view"
+    }
+  ],
+  "scripts": {
+    "dev": "ray develop",
+    "build": "ray build -e dist -o dist",
+    "typecheck": "tsc --noEmit"
+  },
+  "type": "module",
+  "dependencies": {
+    "@raycast/api": "1.104.9",
+    "turndown": "7.2.5",
+    "turndown-plugin-gfm": "1.0.2"
+  },
+  "devDependencies": {
+    "@types/node": "22.13.10",
+    "@types/react": "19.0.10",
+    "@types/turndown": "5.0.6",
+    "typescript": "5.8.2"
+  },
+  "pnpm": {
+    "overrides": {
+      "@mixmark-io/domino": "2.2.0"
+    }
+  }
+}

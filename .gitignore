@@ -1,0 +1,6 @@
+node_modules/
+dist/
+raycast-env.d.ts
+
+# 開発環境の作業メモは公開せず、ローカルにだけ残す。
+docs/work-log/
