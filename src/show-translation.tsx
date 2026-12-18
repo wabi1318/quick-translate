@@ -1,4 +1,5 @@
-import { Action, ActionPanel, Detail, Form, Icon, type LaunchProps, useNavigation } from "@raycast/api";
+import { Action, ActionPanel, Detail, environment, Form, Icon, type LaunchProps, useNavigation } from "@raycast/api";
+import { join } from "node:path";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { CodexAppServerSession } from "./codex-app-server.js";
@@ -6,6 +7,7 @@ import type { SourceFormat, TranslationLaunchContext } from "./copied-text.js";
 
 const SELECTION_ERROR_MESSAGE =
   "Select text in another app and run Quick Translate with its hotkey. If you open it from Raycast Search, the selection may not be available.";
+const CODEX_WORKSPACE_FOLDER_NAME = "codex-workspace";
 const JAPANESE_KANA_PATTERN = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
 const PLAIN_TEXT_HINT ="_Copied without formatting. Press Cmd+C before the hotkey to keep headings, lists, and tables._";
 
@@ -83,7 +85,7 @@ export default function ShowTranslation({ launchContext }: LaunchProps<{ launchC
 
     setIsLoading(true);
     setStatusMessage("Connecting to Codex…");
-    session = new CodexAppServerSession();
+    session = new CodexAppServerSession(join(environment.supportPath, CODEX_WORKSPACE_FOLDER_NAME));
     sessionRef.current?.dispose();
     sessionRef.current = session;
 

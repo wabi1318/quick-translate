@@ -1,7 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter } from "node:path";
 import { createInterface, type Interface as ReadlineInterface } from "node:readline";
 
 interface JsonRpcMessage {
@@ -27,6 +27,7 @@ interface ActiveTurn {
 
 const REQUEST_TIMEOUT_MS = 20_000;
 const TERMINATE_GRACE_PERIOD_MS = 1_000;
+const WORKSPACE_FOLDER_MODE = 0o700;
 // 個人のPlus・Pro契約の利用枠だけで翻訳し、それ以外の契約では選択した文章を送らない。
 const SUPPORTED_PLAN_TYPES = new Set(["plus", "pro", "prolite", "promax"]);
 const DISABLED_FEATURES = [
@@ -59,13 +60,19 @@ export class CodexAppServerSession {
   private nextRequestId = 1;
   private readonly pendingRequests = new Map<number, PendingRequest>();
   private activeTurn: ActiveTurn | null = null;
-  private workspacePath: string | null = null;
   private threadId: string | null = null;
   private isDisposed = false;
 
+  /**
+   * @param workspacePath Codexを起動する空のフォルダ。利用者のファイルやプロジェクト設定を読み込ませないために使う。
+   */
+  constructor(private readonly workspacePath: string) {}
+
   async start(): Promise<void> {
-    // 利用者のファイルやプロジェクト設定を読み込ませないよう、空の一時フォルダで起動する。
-    this.workspacePath = await mkdtemp(join(tmpdir(), "quick-translate-"));
+    // 会話ごとに作って消す方式では、Raycastが画面を閉じてすぐ拡張を終えると削除が間に合わず残るため、同じフォルダを使い回す。
+    await mkdir(this.workspacePath, { recursive: true, mode: WORKSPACE_FOLDER_MODE });
+    // フォルダ作成を待つ間に会話が閉じられていたら、誰も使わないCodexを起動しない。
+    if (this.isDisposed) throw new Error("The Codex conversation was closed.");
     this.child = spawn("codex", buildAppServerArguments(), {
       cwd: this.workspacePath,
       env: buildChildEnvironment(),
@@ -76,10 +83,7 @@ export class CodexAppServerSession {
     this.readline.on("line", (line) => this.handleMessage(line));
     this.child.stderr.resume();
     this.child.once("error", (error) => this.failPendingRequests(error));
-    this.child.once("close", () => {
-      this.failPendingRequests(new Error("Codex app-server stopped."));
-      void this.removeWorkspace();
-    });
+    this.child.once("close", () => this.failPendingRequests(new Error("Codex app-server stopped.")));
 
     try {
       await this.request("initialize", {
@@ -120,7 +124,7 @@ export class CodexAppServerSession {
   async sendMessage(message: string, onTextDelta: (delta: string) => void): Promise<void> {
     const threadId = this.threadId;
     const workspacePath = this.workspacePath;
-    if (!threadId || !workspacePath || this.isDisposed) {
+    if (!threadId || this.isDisposed) {
       throw new Error("The Codex conversation is no longer available. Run the shortcut again.");
     }
     if (this.activeTurn) {
@@ -171,8 +175,6 @@ export class CodexAppServerSession {
         if (child.exitCode === null) child.kill("SIGKILL");
       }, TERMINATE_GRACE_PERIOD_MS);
       forceTerminateTimer.unref();
-    } else {
-      void this.removeWorkspace();
     }
 
     this.failPendingRequests(new Error("The Codex conversation was closed."));
@@ -273,12 +275,6 @@ export class CodexAppServerSession {
     const activeTurn = this.activeTurn;
     this.activeTurn = null;
     activeTurn?.reject(error);
-  }
-
-  private async removeWorkspace(): Promise<void> {
-    const workspacePath = this.workspacePath;
-    this.workspacePath = null;
-    if (workspacePath) await rm(workspacePath, { recursive: true, force: true });
   }
 }
 
