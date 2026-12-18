@@ -8,7 +8,6 @@ export interface TranslationLaunchContext {
   requestId: string;
   sourceText: string;
   sourceFormat: SourceFormat;
-  selectionError: string;
 }
 
 const TABLE_SEPARATOR_PATTERN = /^\|(?:\s*:?-+:?\s*\|)+$/;

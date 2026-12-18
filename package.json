@@ -12,7 +12,7 @@
     {
       "name": "translate-selected-text",
       "title": "Translate Selected Text",
-      "description": "Translate the selected text. Copy it with Cmd+C first to keep headings, lists, and tables.",
+      "description": "Translate the selected text. Copy it with Cmd+C first to keep headings, lists, and tables. Without a selection, type a word or text to look up.",
       "mode": "no-view"
     },
     {
