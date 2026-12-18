@@ -50,6 +50,7 @@ const DISABLED_FEATURES = [
   "mcp_2026_07_28",
   "memories",
   "skill_search",
+  "apps",
 ] as const;
 
 export class CodexAppServerSession {
@@ -90,7 +91,9 @@ export class CodexAppServerSession {
       const accountResult = await this.request("account/read", {});
       requireSupportedChatGPTAccount(accountResult);
 
+      const configResult = await this.request("config/read", {});
       const threadResult = await this.request("thread/start", {
+        config: buildMcpServersDisabledConfig(configResult),
         ephemeral: true,
         cwd: this.workspacePath,
         runtimeWorkspaceRoots: [this.workspacePath],
@@ -286,8 +289,6 @@ function buildAppServerArguments(): string[] {
   }
   args.push(
     "--config",
-    "mcp_servers={}",
-    "--config",
     "plugins={}",
     "--config",
     "apps._default.enabled=false",
@@ -308,6 +309,16 @@ function buildChildEnvironment(): NodeJS.ProcessEnv {
 
   if (process.env.CODEX_HOME) environment.CODEX_HOME = process.env.CODEX_HOME;
   return environment;
+}
+
+// 共通設定のMCPサーバーは起動時に`mcp_servers={}`を指定しても残るため、この会話でだけ1つずつ無効にする。
+// 設定を読めないときは、選択した文章がツールを使える会話へ渡らないよう中止する。
+function buildMcpServersDisabledConfig(configReadResult: unknown): Record<string, unknown> {
+  const config = isRecord(configReadResult) && isRecord(configReadResult.config) ? configReadResult.config : null;
+  if (!config) throw new Error("Could not read the Codex configuration. The selected text was not sent.");
+
+  const serverNames = isRecord(config.mcp_servers) ? Object.keys(config.mcp_servers) : [];
+  return { mcp_servers: Object.fromEntries(serverNames.map((name) => [name, { enabled: false }])) };
 }
 
 function requireSupportedChatGPTAccount(value: unknown): void {
