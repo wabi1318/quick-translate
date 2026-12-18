@@ -1,4 +1,4 @@
-import { Action, ActionPanel, Detail, environment, Form, Icon, type LaunchProps, useNavigation } from "@raycast/api";
+import { Action, ActionPanel, environment, Icon, type LaunchProps, List, showToast, Toast } from "@raycast/api";
 import { join } from "node:path";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -9,7 +9,15 @@ const SELECTION_ERROR_MESSAGE =
   "Select text in another app and run Quick Translate with its hotkey. If you open it from Raycast Search, the selection may not be available.";
 const CODEX_WORKSPACE_FOLDER_NAME = "codex-workspace";
 const JAPANESE_KANA_PATTERN = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
-const PLAIN_TEXT_HINT ="_Copied without formatting. Press Cmd+C before the hotkey to keep headings, lists, and tables._";
+const PLAIN_TEXT_HINT = "_Copied without formatting. Press Cmd+C before the hotkey to keep headings, lists, and tables._";
+const TRANSLATION_ITEM_ID = "translation";
+const QUESTION_PLACEHOLDER = "Ask a follow-up question and press Enter…";
+
+interface QuestionAnswer {
+  id: string;
+  question: string;
+  answer: string;
+}
 
 export default function ShowTranslation({ launchContext }: LaunchProps<{ launchContext: TranslationLaunchContext }>) {
   const requestId = launchContext?.requestId ?? "direct-open";
@@ -19,7 +27,9 @@ export default function ShowTranslation({ launchContext }: LaunchProps<{ launchC
   const [sourceText, setSourceText] = useState("");
   const [sourceFormat, setSourceFormat] = useState<SourceFormat>("plain");
   const [translation, setTranslation] = useState("");
-  const [conversation, setConversation] = useState<ConversationMessage[]>([]);
+  const [questionAnswers, setQuestionAnswers] = useState<QuestionAnswer[]>([]);
+  const [questionText, setQuestionText] = useState("");
+  const [selectedItemId, setSelectedItemId] = useState(TRANSLATION_ITEM_ID);
   const [isLoading, setIsLoading] = useState(true);
   const [statusMessage, setStatusMessage] = useState("Connecting to Codex…");
   const [errorMessage, setErrorMessage] = useState("");
@@ -47,22 +57,29 @@ export default function ShowTranslation({ launchContext }: LaunchProps<{ launchC
 
   const askQuestion = useCallback(
     async (question: string) => {
-      const messageId = `${Date.now()}-${Math.random()}`;
-      setConversation((current) => [
-        ...current,
-        { id: `${messageId}-user`, role: "user", text: question },
-        { id: `${messageId}-assistant`, role: "assistant", text: "" },
-      ]);
+      const questionId = `${Date.now()}-${Math.random()}`;
+      setQuestionText("");
+      setQuestionAnswers((current) => [...current, { id: questionId, question, answer: "" }]);
+      setSelectedItemId(questionId);
       await runCodexTurn(question, (delta) => {
-        setConversation((current) =>
-          current.map((item) =>
-            item.id === `${messageId}-assistant` ? { ...item, text: item.text + delta } : item,
-          ),
+        setQuestionAnswers((current) =>
+          current.map((item) => (item.id === questionId ? { ...item, answer: item.answer + delta } : item)),
         );
       });
     },
     [runCodexTurn],
   );
+
+  const submitQuestion = useCallback(() => {
+    const question = questionText.trim();
+    if (!question) return;
+    // Codexは同じ会話で同時に1つしか応答できないため、応答中の送信は受け付けず入力を残す。
+    if (isLoading) {
+      void showToast({ style: Toast.Style.Failure, title: "Wait for the current response to finish" });
+      return;
+    }
+    void askQuestion(question);
+  }, [askQuestion, isLoading, questionText]);
 
   useEffect(() => {
     let isMounted = true;
@@ -71,7 +88,9 @@ export default function ShowTranslation({ launchContext }: LaunchProps<{ launchC
     setSourceText(requestedText);
     setSourceFormat(requestedFormat);
     setTranslation("");
-    setConversation([]);
+    setQuestionAnswers([]);
+    setQuestionText("");
+    setSelectedItemId(TRANSLATION_ITEM_ID);
     setErrorMessage("");
     setStatusMessage("");
 
@@ -118,68 +137,60 @@ export default function ShowTranslation({ launchContext }: LaunchProps<{ launchC
     };
   }, [requestId, requestedText, requestedFormat, selectionError]);
 
-  const markdown = buildMarkdown({
-    sourceText,
-    sourceFormat,
-    translation,
-    conversation,
-    isLoading,
-    statusMessage,
-    errorMessage,
-  });
+  if (!requestedText) {
+    return (
+      <List navigationTitle="Quick Translate">
+        <List.EmptyView icon={Icon.Text} title="No text selected" description={errorMessage || SELECTION_ERROR_MESSAGE} />
+      </List>
+    );
+  }
 
-  return (
-    <Detail
-      navigationTitle="Quick Translate"
-      markdown={markdown}
-      isLoading={isLoading}
-      actions={
-        <ActionPanel>
-          {sourceText && !isLoading && (
-            <Action.Push
-              title="Ask About This Text"
-              icon={Icon.QuestionMarkCircle}
-              target={<AskQuestionForm onSubmit={askQuestion} />}
-            />
-          )}
-          {translation && <Action.CopyToClipboard title="Copy Translation" content={translation} />}
-        </ActionPanel>
-      }
-    />
+  const buildActions = (copyTitle: string, copyContent: string) => (
+    <ActionPanel>
+      {questionText.trim() && <Action title="Ask Codex" icon={Icon.Message} onAction={submitQuestion} />}
+      {copyContent && <Action.CopyToClipboard title={copyTitle} content={copyContent} />}
+    </ActionPanel>
   );
-}
+  const lastQuestionId = questionAnswers.at(-1)?.id;
 
-interface ConversationMessage {
-  id: string;
-  role: "user" | "assistant";
-  text: string;
-}
-
-interface AskQuestionFormProps {
-  onSubmit: (question: string) => Promise<void>;
-}
-
-function AskQuestionForm({ onSubmit }: AskQuestionFormProps) {
-  const { pop } = useNavigation();
   return (
-    <Form
-      actions={
-        <ActionPanel>
-          <Action.SubmitForm
-            title="Ask Codex"
-            icon={Icon.Message}
-            onSubmit={(values) => {
-              const question = values.question.trim();
-              if (!question) return;
-              void onSubmit(question);
-              pop();
-            }}
-          />
-        </ActionPanel>
-      }
+    <List
+      navigationTitle="Quick Translate"
+      isLoading={isLoading}
+      isShowingDetail
+      filtering={false}
+      searchText={questionText}
+      onSearchTextChange={setQuestionText}
+      searchBarPlaceholder={QUESTION_PLACEHOLDER}
+      selectedItemId={selectedItemId}
+      onSelectionChange={(id) => setSelectedItemId(id ?? TRANSLATION_ITEM_ID)}
     >
-      <Form.TextArea id="question" title="Question" placeholder="Ask about the meaning, wording, or translation…" />
-    </Form>
+      <List.Item
+        id={TRANSLATION_ITEM_ID}
+        icon={Icon.Globe}
+        title={buildItemTitle(sourceText)}
+        detail={
+          <List.Item.Detail
+            markdown={buildTranslationMarkdown({ sourceText, sourceFormat, translation, isLoading, statusMessage, errorMessage })}
+          />
+        }
+        actions={buildActions("Copy Translation", translation)}
+      />
+      {questionAnswers.map((item) => (
+        <List.Item
+          key={item.id}
+          id={item.id}
+          icon={Icon.QuestionMarkCircle}
+          title={item.question}
+          detail={
+            <List.Item.Detail
+              markdown={buildAnswerMarkdown(item, isLoading && item.id === lastQuestionId, errorMessage)}
+            />
+          }
+          actions={buildActions("Copy Answer", item.answer)}
+        />
+      ))}
+    </List>
   );
 }
 
@@ -199,45 +210,44 @@ function buildTranslationPrompt(sourceText: string, sourceFormat: SourceFormat):
   ].join("\n\n");
 }
 
-interface MarkdownOptions {
+interface TranslationMarkdownOptions {
   sourceText: string;
   sourceFormat: SourceFormat;
   translation: string;
-  conversation: ConversationMessage[];
   isLoading: boolean;
   statusMessage: string;
   errorMessage: string;
 }
 
-function buildMarkdown(options: MarkdownOptions): string {
+function buildTranslationMarkdown(options: TranslationMarkdownOptions): string {
   const translation = options.translation || (options.isLoading ? options.statusMessage || "Waiting for Codex…" : "No translation was returned.");
-  const conversation = options.conversation
-    .map((message) => {
-      const heading = message.role === "user" ? "### You" : "### Codex";
-      const content = message.role === "user" ? formatAsQuote(message.text) : message.text;
-      return `${heading}\n\n${content || (options.isLoading ? "Thinking…" : "No response was returned.")}`;
-    })
-    .join("\n\n---\n\n");
   const isPlainSource = options.sourceFormat === "plain";
   const { sourceLanguage, translationLanguage } = selectLanguageLabels(options.sourceText, options.translation);
-  const sourceSection = options.sourceText
-    ? [
-        "---",
-        `#### ${sourceLanguage}`,
-        isPlainSource ? keepLineBreaks(options.sourceText) : options.sourceText,
-        isPlainSource ? PLAIN_TEXT_HINT : "",
-      ]
-    : [];
 
   return [
     options.errorMessage ? `> ${options.errorMessage}` : "",
-    options.sourceText ? `#### ${translationLanguage}` : "",
+    `#### ${translationLanguage}`,
     translation,
-    ...sourceSection,
-    conversation ? `---\n\n${conversation}` : "",
+    "---",
+    `#### ${sourceLanguage}`,
+    isPlainSource ? keepLineBreaks(options.sourceText) : options.sourceText,
+    isPlainSource ? PLAIN_TEXT_HINT : "",
   ]
     .filter(Boolean)
     .join("\n\n");
+}
+
+function buildAnswerMarkdown(item: QuestionAnswer, isAnswering: boolean, errorMessage: string): string {
+  const answer = item.answer || (isAnswering ? "Thinking…" : "No response was returned.");
+  return [errorMessage && !item.answer ? `> ${errorMessage}` : "", formatAsQuote(item.question), answer]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+// 一覧の見出しには元の文の最初の行を使い、Markdownの見出し・箇条書き・引用の記号は外して読みやすくする。
+function buildItemTitle(text: string): string {
+  const firstLine = text.split(/\r?\n/).find((line) => line.trim()) ?? "";
+  return firstLine.replace(/^[\s#>*\-|]+/, "").trim() || "Translation";
 }
 
 // 訳す方向はCodexが決めるため、訳文が届いたら訳文の文字で判定し、見出しの言語名を実際の訳文に合わせる。
