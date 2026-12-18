@@ -2,12 +2,12 @@ import { Action, ActionPanel, environment, Icon, type LaunchProps, List, showToa
 import { join } from "node:path";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { CodexAppServerSession } from "./codex-app-server.js";
+import { ClaudeCodeSession } from "./claude-code-session.js";
 import type { SourceFormat, TranslationLaunchContext } from "./copied-text.js";
 
 const SELECTION_ERROR_MESSAGE =
   "Select text in another app and run Quick Translate with its hotkey. If you open it from Raycast Search, the selection may not be available.";
-const CODEX_WORKSPACE_FOLDER_NAME = "codex-workspace";
+const CLAUDE_WORKSPACE_FOLDER_NAME = "claude-workspace";
 const JAPANESE_KANA_PATTERN = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
 const PLAIN_TEXT_HINT = "_Copied without formatting. Press Cmd+C before the hotkey to keep headings, lists, and tables._";
 const TRANSLATION_ITEM_ID = "translation";
@@ -31,20 +31,20 @@ export default function ShowTranslation({ launchContext }: LaunchProps<{ launchC
   const [questionText, setQuestionText] = useState("");
   const [selectedItemId, setSelectedItemId] = useState(TRANSLATION_ITEM_ID);
   const [isLoading, setIsLoading] = useState(true);
-  const [statusMessage, setStatusMessage] = useState("Connecting to Codex…");
+  const [statusMessage, setStatusMessage] = useState("Connecting to Claude…");
   const [errorMessage, setErrorMessage] = useState("");
-  const sessionRef = useRef<CodexAppServerSession | null>(null);
+  const sessionRef = useRef<ClaudeCodeSession | null>(null);
 
-  const runCodexTurn = useCallback(async (message: string, onTextDelta: (delta: string) => void) => {
+  const runClaudeTurn = useCallback(async (message: string, onTextDelta: (delta: string) => void) => {
     const session = sessionRef.current;
     if (!session) {
-      setErrorMessage("The Codex conversation is not ready. Run the shortcut again.");
+      setErrorMessage("The Claude conversation is not ready. Run the shortcut again.");
       return;
     }
 
     setErrorMessage("");
     setIsLoading(true);
-    setStatusMessage("Waiting for Codex…");
+    setStatusMessage("Waiting for Claude…");
     try {
       await session.sendMessage(message, onTextDelta);
     } catch (error: unknown) {
@@ -61,19 +61,19 @@ export default function ShowTranslation({ launchContext }: LaunchProps<{ launchC
       setQuestionText("");
       setQuestionAnswers((current) => [...current, { id: questionId, question, answer: "" }]);
       setSelectedItemId(questionId);
-      await runCodexTurn(question, (delta) => {
+      await runClaudeTurn(question, (delta) => {
         setQuestionAnswers((current) =>
           current.map((item) => (item.id === questionId ? { ...item, answer: item.answer + delta } : item)),
         );
       });
     },
-    [runCodexTurn],
+    [runClaudeTurn],
   );
 
   const submitQuestion = useCallback(() => {
     const question = questionText.trim();
     if (!question) return;
-    // Codexは同じ会話で同時に1つしか応答できないため、応答中の送信は受け付けず入力を残す。
+    // Claudeは同じ会話で同時に1つしか応答できないため、応答中の送信は受け付けず入力を残す。
     if (isLoading) {
       void showToast({ style: Toast.Style.Failure, title: "Wait for the current response to finish" });
       return;
@@ -83,7 +83,7 @@ export default function ShowTranslation({ launchContext }: LaunchProps<{ launchC
 
   useEffect(() => {
     let isMounted = true;
-    let session: CodexAppServerSession | null = null;
+    let session: ClaudeCodeSession | null = null;
 
     setSourceText(requestedText);
     setSourceFormat(requestedFormat);
@@ -103,8 +103,8 @@ export default function ShowTranslation({ launchContext }: LaunchProps<{ launchC
     }
 
     setIsLoading(true);
-    setStatusMessage("Connecting to Codex…");
-    session = new CodexAppServerSession(join(environment.supportPath, CODEX_WORKSPACE_FOLDER_NAME));
+    setStatusMessage("Connecting to Claude…");
+    session = new ClaudeCodeSession(join(environment.supportPath, CLAUDE_WORKSPACE_FOLDER_NAME));
     sessionRef.current?.dispose();
     sessionRef.current = session;
 
@@ -147,7 +147,7 @@ export default function ShowTranslation({ launchContext }: LaunchProps<{ launchC
 
   const buildActions = (copyTitle: string, copyContent: string) => (
     <ActionPanel>
-      {questionText.trim() && <Action title="Ask Codex" icon={Icon.Message} onAction={submitQuestion} />}
+      {questionText.trim() && <Action title="Ask Claude" icon={Icon.Message} onAction={submitQuestion} />}
       {copyContent && <Action.CopyToClipboard title={copyTitle} content={copyContent} />}
     </ActionPanel>
   );
@@ -220,7 +220,7 @@ interface TranslationMarkdownOptions {
 }
 
 function buildTranslationMarkdown(options: TranslationMarkdownOptions): string {
-  const translation = options.translation || (options.isLoading ? options.statusMessage || "Waiting for Codex…" : "No translation was returned.");
+  const translation = options.translation || (options.isLoading ? options.statusMessage || "Waiting for Claude…" : "No translation was returned.");
   const isPlainSource = options.sourceFormat === "plain";
   const { sourceLanguage, translationLanguage } = selectLanguageLabels(options.sourceText, options.translation);
 
@@ -250,7 +250,7 @@ function buildItemTitle(text: string): string {
   return firstLine.replace(/^[\s#>*\-|]+/, "").trim() || "Translation";
 }
 
-// 訳す方向はCodexが決めるため、訳文が届いたら訳文の文字で判定し、見出しの言語名を実際の訳文に合わせる。
+// 訳す方向はClaudeが決めるため、訳文が届いたら訳文の文字で判定し、見出しの言語名を実際の訳文に合わせる。
 function selectLanguageLabels(sourceText: string, translation: string): { sourceLanguage: string; translationLanguage: string } {
   const isTranslationJapanese = translation ? JAPANESE_KANA_PATTERN.test(translation) : !JAPANESE_KANA_PATTERN.test(sourceText);
   return isTranslationJapanese

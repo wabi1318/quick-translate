@@ -2,7 +2,7 @@
   "$schema": "https://www.raycast.com/schemas/extension.json",
   "name": "quick-translate",
   "title": "Quick Translate",
-  "description": "Translate selected text and ask follow-up questions with your ChatGPT Plus or Pro Codex allowance.",
+  "description": "Translate selected text and ask follow-up questions with your Claude Pro or Max allowance via Claude Code.",
   "icon": "assets/quick-translate.png",
   "author": "wabi1318",
   "license": "MIT",
